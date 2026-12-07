@@ -66,7 +66,7 @@ const LAYER_DEFS = [
 // Objetos sueltos que pertenecen a una linea (fuera de los equipos con sufijo _L1 y del espejo)
 const LINEA_POR_CODIGO = { GRUA1: 'linea_norte', 'Q1-GIRO': 'linea_norte', GRUA2: 'linea_sur', 'Q2-GIRO': 'linea_sur' };
 const LINEA_POR_NOMBRE = (name) => {
-  const m = /_L([12])(\.\d+)?$/.exec(name || '');
+  const m = /_L([12])(_\d+)?(\.\d+)?$/.exec(name || '');      // _L1, _L1.001 y tramos de bandeja _L1_0
   if (m) return m[1] === '1' ? 'linea_norte' : 'linea_sur';
   if (/^Q-ROT\.?linea_norte/.test(name || '')) return 'linea_norte';
   if (/^Q-ROT\.?linea_sur/.test(name || '')) return 'linea_sur';
@@ -178,7 +178,7 @@ function classifyLayerForRoot(code) {
   if (code === 'PATIO-S' || code.startsWith('ALM-')) return 'losa';
   if (['Q-OBRA', 'Q-ACOPIO', 'Q-RACKS', 'Q1-GIRO', 'Q2-GIRO', 'GRUA1', 'GRUA2'].includes(code)) return 'losa';
   if (['Q-AGUA', 'Q-AIRE', 'Q-CHILLER', 'Q-AP', 'Q-DRENAJE', 'Q-DUCTO-400'].includes(code)) return 'piping';
-  if (['Q-TAB', 'Q-LUM', 'Q-LUMX'].includes(code)) return 'electrico';
+  if (['Q-TAB', 'Q-LUM', 'Q-LUMX', 'Q-ELEC'].includes(code)) return 'electrico';
   if (/^\d{3}$/.test(code)) {
     const n = Number(code);
     if (n >= 100 && n <= 420) return 'lindner';
@@ -1294,7 +1294,7 @@ async function main() {
       }
       if (linea) addLayer(rootChild, linea === 'sur' ? 'linea_sur' : 'linea_norte');
       else if (LINEA_POR_CODIGO[code]) addLayer(rootChild, LINEA_POR_CODIGO[code]);
-      else if (['Q-AGUA', 'Q-AIRE', 'Q-CHILLER', 'Q-ROT', 'Q-OBRA'].includes(code)) {
+      else if (['Q-AGUA', 'Q-AIRE', 'Q-CHILLER', 'Q-ELEC', 'Q-ROT', 'Q-OBRA'].includes(code)) {
         for (const ch of rootChild.children) {
           let lid = LINEA_POR_NOMBRE(ch.name);
           // rotulos de las camaras 2 (la 1 es comun): la linea se decide por el lado del eje de simetria (N 20,23)
