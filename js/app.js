@@ -59,9 +59,19 @@ const LAYER_DEFS = [
   { id: 'piping', label: 'Piping (agua, aire, chiller, drenajes)', defaultOn: true },
   { id: 'electrico', label: 'Eléctrico', defaultOn: true },
   { id: 'etiquetas', label: 'Etiquetas de texto', defaultOn: true },
-  { id: 'linea_norte', label: 'Línea norte (L1)', defaultOn: true },
-  { id: 'linea_sur', label: 'Línea sur (L2, espejo)', defaultOn: true }
+  { id: 'linea_norte', label: 'Línea norte', defaultOn: true, grupo: 'linea' },
+  { id: 'linea_sur', label: 'Línea sur', defaultOn: true, grupo: 'linea' }
 ];
+
+// Objetos sueltos que pertenecen a una linea (fuera de los equipos con sufijo _L1 y del espejo)
+const LINEA_POR_CODIGO = { GRUA1: 'linea_norte', 'Q1-GIRO': 'linea_norte', GRUA2: 'linea_sur', 'Q2-GIRO': 'linea_sur' };
+const LINEA_POR_NOMBRE = (name) => {
+  const m = /_L([12])(\.\d+)?$/.exec(name || '');
+  if (m) return m[1] === '1' ? 'linea_norte' : 'linea_sur';
+  if (/^Q-ROT\.?linea_norte/.test(name || '')) return 'linea_norte';
+  if (/^Q-ROT\.?linea_sur/.test(name || '')) return 'linea_sur';
+  return null;
+};
 
 const ESPEJO_CODE = 'Q2-ESPEJO';
 
@@ -658,7 +668,8 @@ async function main() {
     }
     const labelsOn = Boolean(state.layerState.etiquetas);
     for (const node of state.labelNodes) {
-      node.visible = labelsOn;
+      const extra = state.nodeLayers.get(node) || [];
+      node.visible = labelsOn && extra.every((id) => Boolean(state.layerState[id]));
     }
     if (dirLight.castShadow) {
       dirLight.shadow.needsUpdate = true;
@@ -670,6 +681,12 @@ async function main() {
     state.layerState[id] = Boolean(visible);
     const input = dom.layerList.querySelector(`input[data-layer-id="${id}"]`);
     if (input) input.checked = state.layerState[id];
+    const lineBtn = document.querySelector(`[data-line-id="${id}"]`);
+    if (lineBtn) {
+      lineBtn.classList.toggle('active', state.layerState[id]);
+      lineBtn.setAttribute('aria-pressed', String(state.layerState[id]));
+      lineBtn.querySelector('.line-state').textContent = state.layerState[id] ? 'Visible' : 'Oculta';
+    }
     applyVisibility();
     return true;
   }
@@ -1029,7 +1046,30 @@ async function main() {
     }
     updateCameraButtonsUI();
 
+    // Seccion Lineas: interruptores grandes para mostrar u ocultar cada linea completa
+    const lineSection = document.createElement('section');
+    lineSection.className = 'panel-section';
+    lineSection.innerHTML = '<h2>Líneas</h2>';
+    const lineGrid = document.createElement('div');
+    lineGrid.className = 'camera-grid';
+    lineGrid.setAttribute('role', 'group');
+    lineGrid.setAttribute('aria-label', 'Mostrar u ocultar cada línea');
+    for (const layer of LAYER_DEFS.filter((l) => l.grupo === 'linea')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-cam btn-line' + (layer.defaultOn ? ' active' : '');
+      btn.dataset.lineId = layer.id;
+      btn.setAttribute('aria-pressed', String(layer.defaultOn));
+      btn.innerHTML = `<span>${layer.label}</span> <span class="line-state">${layer.defaultOn ? 'Visible' : 'Oculta'}</span>`;
+      btn.title = `Mostrar u ocultar completa la ${layer.label.toLowerCase()} (equipos, redes y rótulos)`;
+      btn.addEventListener('click', () => setLayer(layer.id, !state.layerState[layer.id]));
+      lineGrid.appendChild(btn);
+    }
+    lineSection.appendChild(lineGrid);
+    dom.sidebarLeft.insertBefore(lineSection, dom.sidebarLeft.firstElementChild);
+
     for (const layer of LAYER_DEFS) {
+      if (layer.grupo === 'linea') continue;
       const label = document.createElement('label');
       label.className = 'layer-item';
       const left = document.createElement('span');
@@ -1253,6 +1293,17 @@ async function main() {
         addLayer(rootChild, rootLayer);
       }
       if (linea) addLayer(rootChild, linea === 'sur' ? 'linea_sur' : 'linea_norte');
+      else if (LINEA_POR_CODIGO[code]) addLayer(rootChild, LINEA_POR_CODIGO[code]);
+      else if (['Q-AGUA', 'Q-AIRE', 'Q-CHILLER', 'Q-ROT', 'Q-OBRA'].includes(code)) {
+        for (const ch of rootChild.children) {
+          let lid = LINEA_POR_NOMBRE(ch.name);
+          // rotulos de las camaras 2 (la 1 es comun): la linea se decide por el lado del eje de simetria (N 20,23)
+          if (!lid && /txt_Camara/i.test(ch.name) && ch.position.x > 40) {
+            lid = -ch.position.z > 20.23 ? 'linea_norte' : 'linea_sur';
+          }
+          if (lid) addLayer(ch, lid);
+        }
+      }
       if (code === 'Q-VISTAS') rootChild.visible = false;
       const key = linea === 'sur' ? `${code}_L2` : code;
 
@@ -1268,7 +1319,7 @@ async function main() {
           } else if (naveLayer) {
             addLayer(node, naveLayer);
           }
-        } else if (code === 'Q-ROT' && node !== rootChild) {
+        } else if (code === 'Q-ROT' && node.parent === rootChild) {
           state.labelNodes.push(node);
           state.layerNodes.etiquetas.push(node);
         } else if (isLabelNode(node.name, code)) {
